@@ -59,6 +59,7 @@ def create_voice_card(member: discord.Member) -> io.BytesIO:
     points = fetch_points(member.id)
     debt_amount = fetch_debt_amount(member.id)
     has_debt = debt_amount > 0
+    hide_voice_time = fetch_hide_voice_time(member.id)
 
     card_width = 907
     card_height = 150 + len(answers) * 45 + 20 + 120 + 30 + 30 + 25
@@ -172,7 +173,10 @@ def create_voice_card(member: discord.Member) -> io.BytesIO:
         name_w = name_bbox[2] - name_bbox[0]
         draw.text((badge_center_x - name_w // 2, badge_section_y + badge_size + 6), firestore_key, fill=(255, 255, 255), font=font_normal)
 
-        value_str = points_to_time_str(value) if slot_type == "time" else f"{value}回"
+        if slot_type == "time":
+            value_str = "非公開" if hide_voice_time else points_to_time_str(value)
+        else:
+            value_str = f"{value}回"
         val_bbox = draw.textbbox((0, 0), value_str, font=font_normal)
         val_w = val_bbox[2] - val_bbox[0]
         draw.text((badge_center_x - val_w // 2, badge_section_y + badge_size + 34), value_str, fill=(200, 200, 200), font=font_normal)
@@ -236,3 +240,12 @@ def fetch_debt_amount(user_id: int) -> int:
 
     data = doc.to_dict()
     return int(data.get("debt", {}).get("amount", 0))
+
+def fetch_hide_voice_time(user_id: int) -> bool:
+    doc_ref = db.collection("users").document(str(user_id))
+    doc = doc_ref.get()
+    if not doc.exists:
+        return False
+
+    data = doc.to_dict()
+    return bool(data.get("card_settings", {}).get("hide_voice_time", False))
