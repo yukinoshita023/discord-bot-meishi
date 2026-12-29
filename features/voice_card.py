@@ -155,7 +155,8 @@ def create_voice_card(member: discord.Member) -> io.BytesIO:
 
         value = int(points.get(firestore_key, 0))
         if slot_type == "time":
-            level = get_badge_level(value)
+            # 非公開の人は、バッジから時間が推測されないよう一番下のランクに固定する
+            level = "iron" if hide_voice_time else get_badge_level(value)
         elif slot_type == "reaction":
             level = get_reaction_badge_level(value)
         else:

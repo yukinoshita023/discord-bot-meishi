@@ -24,7 +24,7 @@ async def setup(bot: discord.Client):
         save_hide_voice_time(interaction.user.id, hide)
 
         if hide:
-            message = "メイシの通話時間を**非公開**にしました。（バッジはそのまま表示されます）"
+            message = "メイシの通話時間を**非公開**にしました。（通話時間のバッジは一番下のランクで表示されます）"
         else:
             message = "メイシの通話時間を**表示する**ようにしました。"
         await interaction.response.send_message(message, ephemeral=True)
