@@ -4,6 +4,7 @@ import io
 import requests
 from firebase_config import db
 from PIL import ImageEnhance
+from features.backgrounds import fetch_user_data, resolve_background
 
 
 def fetch_answers(user_id: int):
@@ -54,7 +55,8 @@ def points_to_time_str(pt: int) -> str:
     return f"{hours}時間{mins}分"
 
 
-def create_voice_card(member: discord.Member) -> io.BytesIO:
+def create_voice_card(member: discord.Member, background_override: str | None = None) -> io.BytesIO:
+    """background_override に背景の ID を渡すと、その背景で描く（プレビュー用）"""
     answers = fetch_answers(member.id)
     points = fetch_points(member.id)
     debt_amount = fetch_debt_amount(member.id)
@@ -64,26 +66,14 @@ def create_voice_card(member: discord.Member) -> io.BytesIO:
     card_width = 907
     card_height = 150 + len(answers) * 45 + 20 + 120 + 30 + 30 + 25
 
-    GOLD_ROLE_ID = 1513536556323963110
-    RED_PLANET_ROLE_ID = 1543216546086785135
-    has_gold_role = any(r.id == GOLD_ROLE_ID for r in member.roles)
-    has_red_planet_role = any(r.id == RED_PLANET_ROLE_ID for r in member.roles)
-
-    if has_debt:
-        bg_path = "card-images/card-space-ruined.png"
-    elif has_red_planet_role:
-        bg_path = "card-images/card-space-red.png"
-    elif has_gold_role:
-        bg_path = "card-images/card-space-gold.png"
-    else:
-        bg_path = "card-images/card-space.png"
+    background = resolve_background(member, fetch_user_data(member.id), has_debt, background_override)
+    bg_path = background["image"]
 
     try:
         bg = Image.open(bg_path).convert("RGB")
         bg = bg.resize((card_width, card_height), Image.LANCZOS)
         enhancer = ImageEnhance.Brightness(bg)
-        brightness = 0.2 if (has_debt or has_gold_role or has_red_planet_role) else 0.1
-        image = enhancer.enhance(brightness)
+        image = enhancer.enhance(background["brightness"])
     except IOError:
         raise FileNotFoundError(f"{bg_path} が見つかりません！")
 
