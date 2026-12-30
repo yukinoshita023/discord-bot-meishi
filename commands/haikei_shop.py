@@ -13,10 +13,7 @@ from PIL import Image
 from features.backgrounds import (
     BACKGROUNDS,
     fetch_user_data,
-    owned_background_ids,
     purchase_background,
-    resolve_background_id,
-    set_background,
     shop_background_ids,
 )
 from features.voice_card import create_voice_card
@@ -71,34 +68,6 @@ class ConfirmPurchaseView(discord.ui.View):
         await interaction.response.edit_message(content="購入をやめました。", view=None)
 
 
-# --- 持っている背景から選ぶ（本人にだけ見えるメッセージ） ---
-
-class BackgroundSelect(discord.ui.Select):
-    def __init__(self, owned: list[str], current: str):
-        options = [
-            discord.SelectOption(label=BACKGROUNDS[bg_id]["name"], value=bg_id, default=(bg_id == current))
-            for bg_id in owned[:25]
-        ]
-        super().__init__(placeholder="使う背景を選んでください", options=options)
-
-    async def callback(self, interaction: discord.Interaction):
-        bg_id = self.values[0]
-        # 選んでから押すまでの間にロールが外れていることもあるので、もう一度確かめる
-        if bg_id not in owned_background_ids(interaction.user, fetch_user_data(interaction.user.id)):
-            await interaction.response.edit_message(content="その背景は今は使えません。", view=None)
-            return
-
-        set_background(interaction.user.id, bg_id)
-        await interaction.response.edit_message(content=f"背景を **{BACKGROUNDS[bg_id]['name']}** に変更しました。", view=None)
-        await interaction.followup.send("今のメイシです。", file=discord.File(create_voice_card(interaction.user), filename="meishi.png"), ephemeral=True)
-
-
-class BackgroundSelectView(discord.ui.View):
-    def __init__(self, owned: list[str], current: str):
-        super().__init__(timeout=180)
-        self.add_item(BackgroundSelect(owned, current))
-
-
 # --- ショップのメッセージに付けるボタン（再起動しても押せる） ---
 
 class BuyButton(discord.ui.DynamicItem[discord.ui.Button], template=r"haikei:buy:(?P<bg_id>[a-z_]+)"):
@@ -125,7 +94,7 @@ class BuyButton(discord.ui.DynamicItem[discord.ui.Button], template=r"haikei:buy
         user_data = fetch_user_data(interaction.user.id)
         if self.bg_id in user_data.get("owned_backgrounds", {}):
             await interaction.response.send_message(
-                f"**{bg['name']}** はもう持っています。「持っている背景から選ぶ」で設定できます。", ephemeral=True)
+                f"**{bg['name']}** はもう持っています。`/haikei_set` で設定できます。", ephemeral=True)
             return
 
         wp = user_data.get("points", {}).get("わくせい", 0)
@@ -160,30 +129,16 @@ class PreviewButton(discord.ui.DynamicItem[discord.ui.Button], template=r"haikei
 
 
 class OwnedButton(discord.ui.DynamicItem[discord.ui.Button], template=r"haikei:owned"):
-    def __init__(self, row: int | None = None):
-        super().__init__(discord.ui.Button(
-            label="持っている背景から選ぶ",
-            style=discord.ButtonStyle.success,
-            custom_id="haikei:owned",
-            row=row,
-        ))
+    """以前のショップのメッセージに付いていたボタン。押されたら /haikei_set を案内する"""
+    def __init__(self):
+        super().__init__(discord.ui.Button(label="持っている背景から選ぶ", custom_id="haikei:owned"))
 
     @classmethod
     async def from_custom_id(cls, interaction, item, match):
         return cls()
 
     async def callback(self, interaction: discord.Interaction):
-        user_data = fetch_user_data(interaction.user.id)
-        owned = owned_background_ids(interaction.user, user_data)
-        # 今メイシに使われている背景を、選択済みとして見せる
-        current = resolve_background_id(interaction.user, user_data, has_debt=False)
-
-        names = "、".join(BACKGROUNDS[bg_id]["name"] for bg_id in owned)
-        await interaction.response.send_message(
-            f"持っている背景：{names}",
-            view=BackgroundSelectView(owned, current),
-            ephemeral=True,
-        )
+        await interaction.response.send_message("背景の変更は `/haikei_set` コマンドでできます。", ephemeral=True)
 
 
 def build_shop_view(bg_ids: list[str]) -> discord.ui.View:
@@ -191,7 +146,6 @@ def build_shop_view(bg_ids: list[str]) -> discord.ui.View:
     for row, bg_id in enumerate(bg_ids):
         view.add_item(BuyButton(bg_id, row=row))
         view.add_item(PreviewButton(bg_id, row=row))
-    view.add_item(OwnedButton(row=len(bg_ids)))
     return view
 
 
@@ -205,8 +159,8 @@ async def setup(bot: discord.Client):
             await interaction.response.send_message("このコマンドは管理課の人だけが使えます。", ephemeral=True)
             return
 
-        # ボタンは 1 行に 1 背景、最後の行に「持っている背景から選ぶ」を置くので、売れるのは 4 つまで
-        bg_ids = shop_background_ids()[:4]
+        # ボタンは 1 行に 1 背景なので、売れるのは 5 つまで
+        bg_ids = shop_background_ids()[:5]
         if not bg_ids:
             await interaction.response.send_message("今は売っている背景がありません。", ephemeral=True)
             return
@@ -221,7 +175,8 @@ async def setup(bot: discord.Client):
         await interaction.channel.send(
             "## 🎨 メイシ背景ショップ\n"
             "WP を使って、メイシの背景を購入できます。\n"
-            "「プレビュー」で自分のメイシにしたときの見た目を確認できます（自分にだけ表示されます）。",
+            "「プレビュー」で自分のメイシにしたときの見た目を確認できます（自分にだけ表示されます）。\n"
+            "買った背景は `/haikei_set` でいつでも切り替えられます。",
             embeds=embeds,
             files=files,
             view=build_shop_view(bg_ids),
